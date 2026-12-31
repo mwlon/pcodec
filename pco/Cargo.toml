@@ -11,7 +11,7 @@ include = ["src/**/*.rs", "benches/**/*.rs", "assets/**", "Cargo.toml", "README.
 keywords = ["compression", "numerical", "delta"]
 license = "Apache-2.0"
 repository = "https://github.com/pcodec/pcodec"
-rust-version = "1.87.0"
+rust-version = "1.94.0"
 
 [lib]
 # disables building the libtest harness when running cargo bench
