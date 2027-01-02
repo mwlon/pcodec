@@ -113,29 +113,41 @@ fn approx_pair_gcd<F: Float>(greater: F, lesser: F) -> Option<F> {
   struct PairMult<F: Float> {
     value: F,
     err: F,
+    // value = coef * lesser (mod greater)
+    coef: F,
   }
 
   let machine_eps = F::exp2(-(F::PRECISION_BITS as i32));
   let rem_assign = |lhs: &mut PairMult<F>, rhs: &PairMult<F>| {
     let ratio = (lhs.value / rhs.value).round();
     lhs.err += ratio * rhs.err + lhs.value * machine_eps;
-    lhs.value = (lhs.value - ratio * rhs.value).abs();
+    let signed = lhs.value - ratio * rhs.value;
+    lhs.value = signed.abs();
+    lhs.coef -= ratio * rhs.coef;
+    if signed < F::ZERO {
+      lhs.coef = F::ZERO - lhs.coef;
+    }
   };
 
   let mut p_greater = PairMult {
     value: greater,
     err: F::ZERO,
+    coef: F::ZERO,
   };
   let mut p_lesser = PairMult {
     value: lesser,
     err: F::ZERO,
+    coef: F::from_f64(1.0),
   };
 
   loop {
     let prev = p_greater.value;
     rem_assign(&mut p_greater, &p_lesser);
     if is_small_remainder(p_greater.value, prev) || p_greater.value <= p_greater.err {
-      return Some(p_lesser.value);
+      // `p_lesser.value` is the GCD, but the subtractions have cancelled most of
+      // its precision. The coefficient of the vanishing remainder is
+      // `greater / gcd`, a small exact integer, and gives it to machine precision.
+      return Some(greater / p_greater.coef.abs());
     }
 
     if is_approx_zero(p_greater.value, greater) || is_imprecise(p_greater.value, p_greater.err) {
@@ -506,7 +518,7 @@ mod test {
     assert_eq!(approx_pair_gcd(6.0, 3.0), Some(3.0));
     assert_eq!(
       approx_pair_gcd(10.01_f64, 0.009999999999999787_f64),
-      Some(0.009999999999999787)
+      Some(0.01)
     );
     assert_eq!(approx_pair_gcd(2.0_f32.powi(100), 3.0), None);
     assert_eq!(
@@ -687,6 +699,20 @@ mod test {
     assert!(!better_compression_than_classic(
       config, &nums
     ));
+  }
+
+  #[test]
+  fn test_euclidean_base_is_precise_for_large_mults() {
+    // Mults in the millions: a base that is only right to 1% (or even 1e-6)
+    // would assign them the wrong mults and look useless.
+    let base = 0.0317123;
+    let mut rng = Xoroshiro128PlusPlus::seed_from_u64(0);
+    let nums = (0..1000)
+      .map(|_| rng.gen_range(1..10_000_000) as f64 * base)
+      .collect::<Vec<_>>();
+    let config = choose_config_by_euclidean(&nums).unwrap();
+    assert!((config.base / base - 1.0).abs() < 1E-12);
+    assert!(bits_saved_per_num_over_classic(config, &nums).is_some());
   }
 
   #[test]
